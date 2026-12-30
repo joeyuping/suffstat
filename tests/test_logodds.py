@@ -32,6 +32,18 @@ def test_row_order_changes_the_fit_by_rounding_only(fitted, smoothing):
         assert np.abs(other.eta(X) - one.eta(X)).max() < 1e-8
 
 
+def test_a_curve_with_two_optima_does_not_depend_on_row_order():
+    # here one per-curve lambda has an optimum inside and one at its bound
+    from conftest import make
+    X, y = make("binary", seed=16)
+    s = Schema.from_data(X)
+    one = LogOdds(s, smoothing="term").fit(X, y)
+    for seed in range(3):
+        p = np.random.default_rng(seed).permutation(len(X))
+        other = LogOdds(s, smoothing="term").fit(X[p], y[p])
+        assert np.abs(other.eta(X) - one.eta(X)).max() < 1e-7
+
+
 def test_round_one_is_exact_and_a_site_can_leave_it(fitted):
     X, y, s, sites = fitted
     m = LogOdds(s)

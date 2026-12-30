@@ -85,6 +85,9 @@ MIN_LEAF = 4
 MIN_HESS = 1e-4
 #: the range of a per-curve lambda (`smoothing="term"`)
 TERM_LAMBDA = (1e-4, 1e8)
+#: the points at which one curve's whole range is scanned (`_profile`), and
+#: how often the curves are gone through
+PROFILE_POINTS, PROFILE_SWEEPS = 277, 20
 #: Newton steps that finish what L-BFGS-B leaves (`_polish`)
 POLISH_STEPS = 8
 
@@ -192,19 +195,65 @@ def term_laml(F, h, blocks, P0, ridge, rho):
 
 
 def term_lambdas(F, h, blocks, P0, ridge, lam_start):
-    """The per-curve lambdas maximising the marginal likelihood, by
-    L-BFGS-B over `log lambda` in `TERM_LAMBDA`, from `lam_start` for all:
-    `(lam, beta, iterations)`."""
+    """The per-curve lambdas maximising the marginal likelihood over
+    `TERM_LAMBDA`: `(lam, beta, iterations)`.
+
+    L-BFGS-B over `log lambda`, from `lam_start` for all, finds the region.
+    A curve the data barely support can have two optima there, one inside
+    and one at the upper bound, or a slope too gentle to follow, so where
+    the search stops can depend on the rounding of the sums. Each curve is
+    therefore moved to the best point of its whole range given the others
+    (`_profile`), and all are settled together (`_polish`), until no curve
+    moves."""
     lo, hi = np.log(TERM_LAMBDA[0]), np.log(TERM_LAMBDA[1])
-    rho0 = np.full(len(blocks), np.log(lam_start))
-    res = minimize(lambda r: term_laml(F, h, blocks, P0, ridge, r)[:2],
-                   rho0, jac=True, method="L-BFGS-B",
-                   bounds=[(lo, hi)] * len(rho0),
+
+    def fg(r):
+        return term_laml(F, h, blocks, P0, ridge, r)[:2]
+
+    res = minimize(fg, np.full(len(blocks), np.log(lam_start)), jac=True,
+                   method="L-BFGS-B", bounds=[(lo, hi)] * len(blocks),
                    options=dict(maxiter=1000, gtol=1e-8, ftol=1e-13))
-    rho = _polish(lambda r: term_laml(F, h, blocks, P0, ridge, r)[:2],
-                  np.clip(res.x, lo, hi), lo, hi)
+    rho = _polish(fg, np.clip(res.x, lo, hi), lo, hi)
+    grid = np.linspace(lo, hi, PROFILE_POINTS)
+    for _ in range(PROFILE_SWEEPS):
+        moved = False
+        for k in range(len(blocks)):
+            at = _profile(F, h, blocks, P0, ridge, rho, k, lo)
+            v = at(grid)
+            i = int(np.argmin(v))
+            if v[i] < at(rho[k:k + 1])[0] - 1e-9:
+                rho[k], moved = grid[i], True
+        if not moved:
+            break
+        rho = _polish(fg, rho, lo, hi)
     b = term_laml(F, h, blocks, P0, ridge, rho)[2]
     return np.exp(rho), b, int(res.nit)
+
+
+def _profile(F, h, blocks, P0, ridge, rho, k, lo):
+    """The value of `term_laml` as a function of curve `k`'s log lambda, the
+    others held at `rho`, up to a constant. With the other coefficients
+    eliminated the curve's block and its penalty are diagonalised together,
+    so every further point costs one sum over the curve's levels."""
+    o, m, Sj, e = blocks[k]
+    lam = np.exp(rho)
+    lam[k] = base = np.exp(lo)
+    M = F + _term_P(blocks, P0, lam) + 1e-12 * np.eye(F.shape[0])
+    cf = cho_factor(M, lower=True)
+    own = np.eye(F.shape[0])[:, o:o + m]
+    B = cho_solve(cf, own)[o:o + m]             # the inverse of the block
+    d, U = np.linalg.eigh(0.5 * (B + B.T))
+    R = U * np.sqrt(np.clip(d, 0.0, None))      # B = R R'
+    d, U = np.linalg.eigh(R.T @ Sj @ R)
+    d = np.clip(d, 0.0, None)
+    b = cho_solve(cf, h)[o:o + m]
+    z = U.T @ np.linalg.lstsq(R, b, rcond=None)[0]
+
+    def at(r):
+        x = np.exp(np.asarray(r))[:, None]
+        t = 1.0 + (x - base) * d
+        return (np.log(t) - z ** 2 / t - np.log(x * e + ridge)).sum(axis=1)
+    return at
 
 
 def _kkt(rho, g, lo, hi):
