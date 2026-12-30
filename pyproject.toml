@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "suffstat"
+version = "0.1.0"
+description = "Additive models fitted from exact sufficient statistics: mergeable, unlearnable and federated"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Yu Ping Chang" },
+  { name = "Sung-Nien Yu" },
+]
+keywords = ["generalized additive model", "interpretable machine learning", "federated learning", "machine unlearning", "sufficient statistics"]
+classifiers = [
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["numpy>=1.26", "scipy>=1.11"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+reproduce = ["pandas", "scikit-learn", "matplotlib", "threadpoolctl",
+             "interpret-core", "xgboost", "torch"]
+
+[project.urls]
+Source = "https://github.com/joeyuping/suffstat"
+
+[tool.setuptools]
+packages = ["suffstat"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 80
+lint.select = ["E", "F", "W", "I", "B"]
+lint.ignore = ["B905", "E741"]

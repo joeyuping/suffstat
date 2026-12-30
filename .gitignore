@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+.venv/
+
+# downloaded or credentialed data, and what the scripts compute from it
+reproduce/data/
+reproduce/results/
