@@ -246,14 +246,10 @@ def sizes():
         print(f"{name}: KB up by round "
               + ", ".join(f"{v / 1e3:.0f}" for v in up)
               + f"; {up.sum() / 1e6:.2f} MB up, {down / 1e3:.0f} KB down")
-        p = data.federation(name).X.shape[1]
         #: main effects + averaged site models: round 1's statistic, its
         #: coefficients back, the site model's coefficients
         alt = 8 * (n[0] + w + r["info_averaged_width"])
-        nets = {"FedAvg": p + 1, "FENDA-FL": 5 * p + 5, "FedPer": 10 * p + 10}
-        print(f"  the averaged alternative {np.median(alt) / 1e3:.0f} KB; "
-              + ", ".join(f"{a} {8 * 15 * v / 1e3:.1f} KB"
-                          for a, v in nets.items()))
+        print(f"  the averaged alternative {np.median(alt) / 1e3:.0f} KB")
 
 
 if __name__ == "__main__":

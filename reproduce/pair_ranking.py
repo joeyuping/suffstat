@@ -6,7 +6,8 @@
 eICU's 15 largest hospitals, their rows pooled on one site. The log-odds
 main effects are held as an offset. Each ranking gives the same number of
 pairs, the pairs get the same cells and one shared ridge chosen by REML, so
-only the set of pairs differs between the arms. Needs `interpret`.
+only the set of pairs differs between the arms. The paper's last row, the
+pairs another method chose, is not run here.
 """
 
 from __future__ import annotations
@@ -29,8 +30,7 @@ from suffstat.logodds import GRID, OCTILES, fast_score, sig
 ROWS = (("excess", "excess"),
         ("excess_weighted", "excess, weighted by curvature"),
         ("cut", "best 2x2 cut (FAST)"),
-        ("cut_weighted", "best cut, weighted (the protocol's)"),
-        ("ebm", "EBM's own choice"))
+        ("cut_weighted", "best cut, weighted (the protocol's)"))
 
 
 # ------------------------------------------------------------- the rankings
@@ -84,20 +84,6 @@ def cut(codes, bins, r, h, live):
 
 def best_first(scored):
     return [f for _s, f in sorted(scored, key=lambda t: (-t[0], t[1]))]
-
-
-def ebm(names, **kw):
-    from interpret.glassbox import ExplainableBoostingClassifier
-    return ExplainableBoostingClassifier(feature_names=names,
-                                         random_state=0, **kw)
-
-
-def ebm_pairs(model, names):
-    """The pairs EBM fitted, most important first."""
-    terms = sorted(zip(model.term_names_, model.term_importances()),
-                   key=lambda t: -t[1])
-    return [tuple(sorted(names.index(v) for v in t.split(" & ")))
-            for t, _ in terms if " & " in t]
 
 
 # ------------------------------------------------------ fitting a given set
@@ -177,7 +163,7 @@ def shared_ridge(D, y, offset):
 # ---------------------------------------------------------------- one fold
 def one_fold(fold):
     X, Z, tr, te = fold.X, fold.Z, fold.tr, fold.te
-    y, yt, names = fold.y_tr, fold.y_te, fold.fed.names
+    y, yt = fold.y_tr, fold.y_te
     mains = LogOdds(fold.schema, pairs=False, smoothing="shared").fit(X[tr],
                                                                       y)
     offset, offset_te = mains.eta(X[tr]), mains.eta(X[te])
@@ -202,20 +188,8 @@ def one_fold(fold):
               "cut": best_first(cut(codes, bins, r, one, live)),
               "cut_weighted": best_first(cut(codes, bins, r, h, live))}
 
-    S = fold.standardised()
-    boosted = {}
-    for tag, kw in (("mains", dict(interactions=0)),
-                    ("pairs", dict(max_interaction_bins=OCTILES))):
-        m = ebm(names, **kw).fit(S[tr], y, init_score=offset)
-        boosted[tag] = data.auroc(yt, m.predict_proba(
-            S[te], init_score=offset_te)[:, 1])
-    all_ebm = ebm_pairs(m, names)
-    chosen["ebm"] = all_ebm
-
     out = {a: gain(v[:K]) for a, v in chosen.items()}
-    out.update(base=base, count=K, ebm_count=len(all_ebm),
-               ebm_all=gain(all_ebm), data_read=gain(own),
-               ebm_itself=boosted["pairs"] - boosted["mains"])
+    out.update(base=base, count=K, data_read=gain(own))
     return out
 
 
@@ -227,10 +201,7 @@ def table():
     for a, label in ROWS:
         print(f"  {label:<38} {v[a].mean():+.4f}  "
               f"{int((v[a] > 0).sum())}/15")
-    print(f"\n  all of EBM's pairs (median {np.median(v['ebm_count']):.0f}) "
-          f"in our cells {v['ebm_all'].mean():+.4f}; in EBM itself "
-          f"{v['ebm_itself'].mean():+.4f}")
-    print(f"  the data-read design's own pairs (median "
+    print(f"\n  the data-read design's own pairs (median "
           f"{np.median(v['count']):.0f}) {v['data_read'].mean():+.4f}")
 
     def p(a, b, side):
@@ -239,9 +210,6 @@ def table():
           f"{p('excess_weighted', 'excess', 'greater'):.3f}, one cut beats "
           "the whole table "
           f"{p('cut_weighted', 'excess_weighted', 'greater'):.3f}")
-    print(f"  the protocol's ranking against EBM's "
-          f"{(v['cut_weighted'] - v['ebm']).mean():+.4f}, p "
-          f"{p('cut_weighted', 'ebm', 'two-sided'):.2f}")
 
 
 def main(first=0, last=14):

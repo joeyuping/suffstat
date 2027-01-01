@@ -1,9 +1,9 @@
-"""Print Table 1 and the numbers the text reads from the same runs.
+"""Print our rows of Table 1 and the numbers the text reads from them.
 
     python reproduce/tables.py
 
-Uses whatever `federation.py` and `networks.py` have finished; a federation
-with fewer than 15 folds is left out.
+Uses whatever `federation.py` has finished; a federation with fewer than 15
+folds is left out.
 """
 
 from __future__ import annotations
@@ -19,7 +19,6 @@ from suffstat.logodds import sig
 ROWS = (("not federated", None, None),
         ("data-read model, pooled rows", "--", "pooled_data_read"),
         ("logistic main effects, pooled rows", "--", "pooled_logistic"),
-        ("XGBoost, pooled rows", "--", "xgboost"),
         ("each hospital alone", "0", "local"),
         ("the protocol", None, None),
         ("round 1: least-squares main effects", "1", "round1"),
@@ -27,24 +26,15 @@ ROWS = (("not federated", None, None),
         ("rounds 1-4: with pairs", "4", "protocol"),
         ("alternatives", None, None),
         ("local models averaged by count", "1", "local_averaged"),
-        ("main effects + averaged site models", "2", "mains_plus_averaged"),
-        ("FedAvg, declared ranges", "15", "fedavg"),
-        ("FedPer, declared ranges", "15", "fedper"),
-        ("FENDA-FL, declared ranges", "15", "fenda"),
-        ("FENDA-FL, per-hospital scaling", "15", "fenda_site_scaled"),
-        ("FedLap-Cov, declared ranges", "20", "fedlap_cov"))
+        ("main effects + averaged site models", "2", "mains_plus_averaged"))
 #: Table 1 as printed: Fed-Heart accuracy, eICU-15 and eICU-67 AUROC
 PAPER = {"pooled_data_read": (.8087, .8449, .8509),
          "pooled_logistic": (None, .8494, .8551),
-         "xgboost": (None, .8286, .8365), "local": (.8364, .7993, .7698),
+         "local": (.8364, .7993, .7698),
          "round1": (.8285, .8475, .8503), "round2": (.8257, .8515, .8559),
          "protocol": (.8257, .8566, .8591),
          "local_averaged": (.7901, .8461, .8381),
-         "mains_plus_averaged": (.8325, .8484, .8503),
-         "fedavg": (.7827, .8217, .8175), "fedper": (.8314, .8083, .7962),
-         "fenda": (.8265, .7823, .7411),
-         "fenda_site_scaled": (.8344, .7699, .7358),
-         "fedlap_cov": (.7921, None, None)}
+         "mains_plus_averaged": (.8325, .8484, .8503)}
 
 
 def runs(name):
@@ -52,10 +42,9 @@ def runs(name):
     out = []
     for k in range(15):
         r = {}
-        for part in ("arms", "networks"):
-            p = data.saved(name, part, k)
-            if p.exists():
-                r.update(np.load(p))
+        p = data.saved(name, "arms", k)
+        if p.exists():
+            r.update(np.load(p))
         if "protocol" not in r:
             return None
         out.append(r)
@@ -97,9 +86,11 @@ def overall(fed, folds, arm):
 
 
 def by_hospital(fed, folds, arm):
-    """AUROC of every hospital in every repeat."""
-    return np.array([mean_auroc(fed.y[fed.site == s], P[:, fed.site == s])
-                     for P in out_of_fold(fed, folds, arm)
+    """AUROC of every hospital, averaged over the repeats so that a hospital
+    counts once."""
+    reps = out_of_fold(fed, folds, arm)
+    return np.array([np.mean([mean_auroc(fed.y[fed.site == s],
+                                         P[:, fed.site == s]) for P in reps])
                      for s in np.unique(fed.site)
                      if len(np.unique(fed.y[fed.site == s])) == 2])
 
@@ -148,10 +139,8 @@ def heart_text(fed, folds):
     off = sum(not np.isfinite(r["info_lambda_pairs"]) for r in folds)
     print(f"  the pairs are switched off on {off} of 15 folds")
     a = accuracy(fed, folds, "protocol")
-    for arm in ("mains_plus_averaged", "fenda", "fedper",
-                "fenda_site_scaled", "fedavg", "fedlap_cov"):
-        if arm in folds[0]:
-            compare(f"accuracy against {arm}", a, accuracy(fed, folds, arm))
+    compare("accuracy against main effects + averaged", a,
+            accuracy(fed, folds, "mains_plus_averaged"))
 
     def auc(y, p, _s):
         return data.auroc(y, p)
@@ -171,16 +160,12 @@ def eicu_text(name, fed, folds):
             auc("round2"), "greater")
     compare("rank 64 replaced by whole matrices", auc("whole_round4"),
             auc("protocol"))
-    if "ebm" in folds[0]:
-        compare("the protocol against EBM", auc("protocol"), auc("ebm"))
-        compare("the protocol against EBM's main effects", auc("protocol"),
-                auc("ebm_main"))
-    print(" AUROC a hospital and repeat")
-    ours = by_hospital(fed, folds, "protocol")
-    for arm in ("mains_plus_averaged", "fenda", "fedper", "fedavg"):
-        if arm in folds[0]:
-            compare(f"the protocol against {arm}", ours,
-                    by_hospital(fed, folds, arm))
+    compare("one Newton step against the converged fit", auc("round2"),
+            auc("converged"))
+    print(" AUROC a hospital, averaged over the repeats")
+    compare("the protocol against main effects + averaged",
+            by_hospital(fed, folds, "protocol"),
+            by_hospital(fed, folds, "mains_plus_averaged"))
 
     def info(k, f=np.median):
         return f([r[f"info_{k}"] for r in folds])

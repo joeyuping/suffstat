@@ -108,13 +108,16 @@ gives every variable its own smoothing strength.
   digits between machines or thread counts even when the sums are identical.
 - `Terms`, `Posterior` and `diagnose` read an `Additive` with one target. They do
   not read `Declared` or `LogOdds` models.
-- Sums are not anonymous: a cell that holds one record reveals it. Use secure
-  aggregation, or review what leaves a site.
+- **Sums are not anonymous.** A column active in one record gives that record
+  and its outcome away. Sum the messages under secure aggregation and keep a
+  minimum count behind every column; `reproduce/privacy.py` shows both the
+  attack and the remedy.
 
 ## Reproducing the paper
 
-[`reproduce/`](reproduce/README.md) holds the scripts behind the paper's tables,
-figure and quoted numbers. They download the public datasets; eICU has to be
+[`reproduce/`](reproduce/README.md) holds the scripts behind what the paper
+reports about these models; the methods it compares them with are not
+included. They download the public datasets; eICU has to be
 obtained from PhysioNet. No data is shipped.
 
 ## Tests

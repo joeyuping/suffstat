@@ -3,8 +3,8 @@
     python reproduce/federation.py heart|eicu15|eicu67 [first_fold last_fold]
 
 Writes one file a fold to `reproduce/results/`; a fold already there is
-skipped, so an interrupted run resumes. `networks.py` adds the federated
-rivals and `tables.py` prints the table.
+skipped, so an interrupted run resumes. `tables.py` prints the table's rows
+for our own models; the other methods in it are not run here.
 """
 
 from __future__ import annotations
@@ -130,17 +130,23 @@ def converged_logistic(design, X, y):
     return best[1]
 
 
-def boosted(fold):
-    """XGBoost and EBM at their defaults on the pooled rows."""
-    from interpret.glassbox import ExplainableBoostingClassifier as EBM
-    from xgboost import XGBClassifier
-    X, Z, tr, te = fold.fed.X, fold.standardised(), fold.tr, fold.te
-    xgb = XGBClassifier(random_state=0, verbosity=0).fit(X[tr], fold.y_tr)
-    ebm = EBM(random_state=0).fit(Z[tr], fold.y_tr)
-    main = EBM(random_state=0, interactions=0).fit(Z[tr], fold.y_tr)
-    return {"xgboost": xgb.predict_proba(X[te])[:, 1],
-            "ebm": ebm.predict_proba(Z[te])[:, 1],
-            "ebm_main": main.predict_proba(Z[te])[:, 1]}
+def after_the_step(model, X, y):
+    """The step that made the log-odds main effects, repeated at the same
+    smoothing until it stops moving: the converged fit it is compared with."""
+    D, S = model.design.mains(X).tocsc(), model.main_P()
+    b = model.beta_
+    for _ in range(40):
+        eta = D @ b
+        mu = sig(eta)
+        W = mu * (1.0 - mu)
+        new = np.linalg.solve((D.T @ sp.diags(W) @ D).toarray() + S
+                              + 1e-12 * np.eye(D.shape[1]),
+                              D.T @ (W * eta + y - mu))
+        moved = float(np.max(np.abs(D @ (new - b))))
+        b = new
+        if moved < 1e-8:
+            break
+    return b
 
 
 # ---------------------------------------------------------------- one fold
@@ -159,6 +165,8 @@ def one_fold(fold):
     out["round2"] = np.asarray(model.design.mains(X[te]) @ model.beta_)
     out["protocol"] = model.eta(X[te])
     out["whole_round4"] = whole_round4(model, sites).eta(X[te])
+    out["converged"] = np.asarray(
+        model.design.mains(X[te]) @ after_the_step(model, X[tr], y))
 
     pooled = data.data_read(Z[tr], y)
     out["pooled_data_read"] = pooled.predict(Z[te]).ravel()
@@ -189,7 +197,6 @@ def one_fold(fold):
             model.design.mains(X[te])
             @ converged_logistic(model.design, X[tr], y))
         info.update(leave(fold, model, sites))
-        out.update(boosted(fold))
     return out, info
 
 
@@ -243,7 +250,8 @@ def main(name, first=0, last=14):
 
 
 #: arms saved on the log-odds scale
-LOG_ODDS = ("round2", "protocol", "whole_round4", "pooled_logistic")
+LOG_ODDS = ("round2", "protocol", "whole_round4", "converged",
+            "pooled_logistic")
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:

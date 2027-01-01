@@ -24,8 +24,7 @@ dependencies = ["numpy>=1.26", "scipy>=1.11"]
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
-reproduce = ["pandas", "scikit-learn", "matplotlib", "threadpoolctl",
-             "interpret-core", "xgboost", "torch"]
+reproduce = ["pandas", "scikit-learn", "matplotlib", "threadpoolctl"]
 
 [project.urls]
 Source = "https://github.com/joeyuping/suffstat"

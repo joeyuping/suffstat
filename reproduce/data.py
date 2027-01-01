@@ -264,22 +264,6 @@ class Fold:
         self.site_tr, self.site_te = fed.site[tr], fed.site[te]
         self.sites = np.unique(self.site_tr)
 
-    def standardised(self):
-        """Columns at the training rows' mean 0 and variance 1."""
-        X, tr = self.fed.X, self.tr
-        sd = X[tr].std(0)
-        return (X - X[tr].mean(0)) / np.where(sd > 1e-9, sd, 1.0)
-
-    def standardised_by_site(self):
-        """Each site's columns at its own training rows' mean and spread."""
-        X, Z = self.fed.X, np.empty_like(self.fed.X)
-        for s in self.sites:
-            t = self.tr[self.site_tr == s]
-            Z[self.fed.site == s] = (
-                (X[self.fed.site == s] - X[t].mean(0))
-                / (X[t].std(0, ddof=1) + 1e-9))
-        return Z
-
 
 def data_read(Z, y):
     """The data-read model of one site, its ranges read from its rows."""
